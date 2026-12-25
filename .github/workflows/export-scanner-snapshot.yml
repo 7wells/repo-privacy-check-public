@@ -1,0 +1,72 @@
+# File purpose: Package an exact scanner commit from main as a downloadable artifact.
+# Security and privacy: Archive Git objects without running code from the selected commit.
+
+name: Export scanner snapshot
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full 40-character commit SHA reachable from main"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out workflow commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Archive the selected commit
+        shell: bash
+        env:
+          REQUESTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REQUESTED_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo 'Provide a complete commit SHA.' >&2
+            exit 1
+          fi
+          commit="${REQUESTED_COMMIT,,}"
+          if [[ "$(git cat-file -t "$commit" 2>/dev/null)" != commit ]] ||
+             ! git merge-base --is-ancestor "$commit" HEAD; then
+            echo 'The selected object must be a commit reachable from main.' >&2
+            exit 1
+          fi
+          if ! git ls-tree -r "$commit" | awk '$1 == "160000" { found = 1 } END { exit found }'; then
+            echo 'Cannot export a complete snapshot containing submodules.' >&2
+            exit 1
+          fi
+
+          # Override archive attributes so no tracked files are skipped or substituted.
+          mkdir -p .git/info
+          printf '* -export-ignore -export-subst\n' >> .git/info/attributes
+          output_dir="$RUNNER_TEMP/scanner-snapshot"
+          mkdir -- "$output_dir"
+          git archive --format=tar.gz --prefix=repo-privacy-check-public/ \
+            --output="$output_dir/scanner.tar.gz" "$commit"
+          printf '%s\n' "$commit" > "$output_dir/COMMIT"
+          cd -- "$output_dir"
+          sha256sum scanner.tar.gz > SHA256SUMS
+          {
+            printf 'Scanner commit: %s\n\n' "$commit"
+            printf 'SHA-256: %s\n' "$(cut -d ' ' -f1 SHA256SUMS)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload scanner snapshot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scanner-snapshot
+          path: ${{ runner.temp }}/scanner-snapshot/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

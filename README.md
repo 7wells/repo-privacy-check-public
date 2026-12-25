@@ -121,6 +121,19 @@ node scripts/privacy-check.js --mode history .
 
 The self-check runs on pushes to `main`, pull requests, and manual dispatch. It installs actionlint v1.7.12 from the official release archive, verifies its SHA-256, runs the regression suite, exercises the current Action through `uses: ./`, and scans the history reachable from the checked-out `HEAD`. Dependabot monitors GitHub Actions and npm metadata weekly.
 
+## Download a scanner snapshot
+
+In GitHub Actions, select **Export scanner snapshot**, choose the `main` branch, and enter the full SHA of a commit reachable from `main`. Download the `scanner-snapshot` artifact from the completed run within seven days. It contains `scanner.tar.gz`, the exact SHA in `COMMIT`, and the archive checksum in `SHA256SUMS`. The workflow packages the selected commit without executing its code.
+
+From the downloaded artifact directory, verify the expected commit in `COMMIT` and check the archive before extracting:
+
+```bash
+sha256sum -c SHA256SUMS
+tar -xzf scanner.tar.gz
+```
+
+The archive includes tracked files and excludes Git metadata. Run the extracted `scripts/privacy-check.js` with Node.js against the intended target. History and index scans still require the appropriate Git data in that target.
+
 ## Release and rollout
 
 Release only a reviewed `main` commit with a successful self-check. Fixed version tags are convenient references, but security-sensitive consumers should pin the release commit's full SHA and keep the version in an adjacent comment. Never use or move a major-version tag for this Action.
